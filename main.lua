@@ -1,32 +1,38 @@
-
 local state = {
 	cwd = "",
-	busy = false,
 	text = "",
 	color = "green",
 }
 
-local set_state = ya.sync(function(_, cwd, text, color)
-	state.cwd = cwd
-	state.text = text
-	state.color = color
-	state.busy = false
-	ya.render()
-end)
+local function refresh_disk(cwd)
+	local p = io.popen(string.format("df -B1 -P %q 2>/dev/null", cwd))
+	if not p then return end
+	local out = p:read("*a")
+	p:close()
 
-local clear_busy = ya.sync(function()
-	state.busy = false
-end)
+	local line2 = out and out:match("\n([^\r\n]+)")
+	if not line2 then return end
+
+	local _, _, avail_str, cap_str = line2:match("^%S+%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%%")
+	local avail, cap = tonumber(avail_str), tonumber(cap_str)
+	if not avail or not cap then return end
+
+	local gb = avail / (1024 ^ 3)
+	local size_str = gb >= 1
+		and string.format("%.1f G", gb)
+		or string.format("%.0f M", avail / (1024 ^ 2))
+
+	state.color = cap >= 90 and "red" or (cap >= 80 and "yellow" or "green")
+	state.text = string.format("%s free (%d%%)", size_str, cap)
+end
 
 return {
 	setup = function()
 		Status:children_add(function()
 			local cwd = tostring(cx.active.current.cwd)
-
-			if cwd ~= state.cwd and not state.busy then
-				state.busy = true
+			if cwd ~= state.cwd then
 				state.cwd = cwd
-				ya.emit("plugin", { "diskfree", cwd })
+				refresh_disk(cwd)
 			end
 
 			if state.text == "" then
@@ -34,55 +40,5 @@ return {
 			end
 			return ui.Span("  " .. state.text .. "  "):fg(state.color)
 		end, 5000, Status.RIGHT)
-	end,
-
-	entry = function(_, job)
-		local cwd = job.args and job.args[1]
-		if not cwd then
-			clear_busy()
-			return
-		end
-
-		local child = Command("df"):arg({ "-B1", "-P", cwd }):stdout(Command.PIPED):spawn()
-		if not child then
-			clear_busy()
-			return
-		end
-		local output = child:wait_with_output()
-		if not output or not output.status.success then
-			clear_busy()
-			return
-		end
-
-		local lines = {}
-		for line in output.stdout:gmatch("[^\r\n]+") do
-			table.insert(lines, line)
-		end
-		if #lines < 2 then
-			clear_busy()
-			return
-		end
-
-		local _, _, avail_str, cap_str = lines[2]:match("^%S+%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)%%")
-		local avail = tonumber(avail_str)
-		local cap = tonumber(cap_str)
-		if not avail or not cap then
-			clear_busy()
-			return
-		end
-
-		local gb = avail / (1024 ^ 3)
-		local size_str = gb >= 1
-			and string.format("%.1f G", gb)
-			or string.format("%.0f M", avail / (1024 ^ 2))
-
-		local color = "green"
-		if cap >= 90 then
-			color = "red"
-		elseif cap >= 80 then
-			color = "yellow"
-		end
-
-		set_state(cwd, string.format("%s free (%d%%)", size_str, cap), color)
 	end,
 }
