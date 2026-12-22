@@ -19,11 +19,11 @@ local function refresh_disk(cwd)
 
 	local gb = avail / (1024 ^ 3)
 	local size_str = gb >= 1
-		and string.format("%.1f G", gb)
-		or string.format("%.0f M", avail / (1024 ^ 2))
+		and string.format("%.1fG", gb)
+		or string.format("%.0fM", avail / (1024 ^ 2))
 
 	state.color = cap >= 90 and "red" or (cap >= 80 and "yellow" or "green")
-	state.text = string.format("%s free (%d%%)", size_str, cap)
+	state.text = string.format("%s free (%d%% used)", size_str, cap)
 end
 
 return {
